@@ -5,6 +5,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "portfolio",
+ "unsafe":{"bindings":[{"name":"EDITOR_LIMIT","type":"ratelimit","namespace_id":"731946","simple":{"limit":60,"period":60}}]},
  "main":"worker.js", "d1_databases":[{"binding":"DB","database_name":"portfolio-blog","database_id":"ab5f2006-0684-4c99-a012-6628b567d2a1"}],
 	"compatibility_date": "2025-06-19",
 	"assets": {

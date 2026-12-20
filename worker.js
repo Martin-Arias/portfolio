@@ -104,6 +104,41 @@ async function api(req, db) {
 }
 export default {
   async fetch(req, env) {
+    const url = new URL(req.url);
+    const admin = url.pathname.startsWith("/admin");
+    let response;
+    if (url.pathname === "/admin/api") {
+      const origin = req.headers.get("Origin");
+      if (origin && origin !== url.origin) return out("Forbidden", 403);
+      const { success } = await env.EDITOR_LIMIT.limit({
+        key: req.headers.get("CF-Connecting-IP") || "local",
+      });
+      if (!success)
+        return out("Too many requests", 429, "text/plain", {
+          "Retry-After": "60",
+        });
+    }
+    response = await site.fetch(req, env);
+    const result = new Response(response.body, response);
+    const h = result.headers;
+    h.set(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    );
+    h.set("X-Frame-Options", "DENY");
+    h.set("X-Content-Type-Options", "nosniff");
+    h.set("Referrer-Policy", "no-referrer");
+    h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    h.set("Strict-Transport-Security", "max-age=31536000");
+    if (admin) {
+      h.set("Cache-Control", "private, no-store");
+      h.set("X-Robots-Tag", "noindex");
+    }
+    return result;
+  },
+};
+const site = {
+  async fetch(req, env) {
     const url = new URL(req.url),
       path = url.pathname,
       db = env.DB;
