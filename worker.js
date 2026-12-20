@@ -1,3 +1,4 @@
+import { authorized } from "./access.mjs";
 import MarkdownIt from "markdown-it";
 const md = new MarkdownIt({ html: false }),
   esc = md.utils.escapeHtml;
@@ -23,22 +24,6 @@ async function api(req, db) {
     req.headers.get("Content-Type") !== "application/json"
   )
     return out("Invalid request", 405);
-  const key = req.headers.get("Authorization") || "";
-  if (!/^Bearer [a-f0-9]{64}$/.test(key)) return out("Clave inválida", 401);
-  const hash = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(key.slice(7)),
-  );
-  const digest = Array.from(new Uint8Array(hash), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-  if (
-    !(await db
-      .prepare("SELECT id FROM owner WHERE id=1 AND digest=?")
-      .bind(digest)
-      .first())
-  )
-    return out("Clave inválida", 401);
   const { action, slug, title, summary, body, rev } = await req.json();
   if (action === "list")
     return json(
@@ -106,10 +91,19 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const admin = url.pathname.startsWith("/admin");
+    if (admin) {
+      if (url.origin !== base) {
+        if (req.method === "GET" || req.method === "HEAD")
+          return Response.redirect(base + "/admin/", 302);
+        return out("Forbidden", 403);
+      }
+      if (!(await authorized(req))) return out("Forbidden", 403);
+    }
     let response;
     if (url.pathname === "/admin/api") {
       const origin = req.headers.get("Origin");
-      if (origin && origin !== url.origin) return out("Forbidden", 403);
+      if (origin !== base || req.headers.get("X-Editor") !== "1")
+        return out("Forbidden", 403);
       const { success } = await env.EDITOR_LIMIT.limit({
         key: req.headers.get("CF-Connecting-IP") || "local",
       });

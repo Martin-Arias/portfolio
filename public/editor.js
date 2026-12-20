@@ -2,19 +2,21 @@ const $ = (s) => document.querySelector(s),
   editor = $("#editor"),
   f = editor.elements,
   msg = $("#message");
-let token = "",
-  rev = 0,
+let rev = 0,
   dirty = false,
   busy = false;
 async function api(action, data = {}) {
   const res = await fetch("/admin/api", {
     method: "POST",
+    redirect: "manual",
     headers: {
-      Authorization: "Bearer " + token,
+      "X-Editor": "1",
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ ...data, action }),
   });
+  if (res.type === "opaqueredirect" || res.status === 403 || res.status === 401)
+    throw Error("Sesión vencida. Copiá los cambios antes de recargar.");
   if (!res.ok)
     throw Error(
       res.status >= 500
@@ -79,20 +81,14 @@ async function list() {
     $("#list").append(b);
   }
 }
-$("#login").onsubmit = (e) => {
-  e.preventDefault();
-  run(async () => {
-    token = $("#key").value.trim();
-    await list();
-    $("#key").value = "";
-    $("#login").hidden = true;
-    $("main").hidden = $("#exit").hidden = false;
-  });
-};
+run(async () => {
+  await list();
+  $("main").hidden = $("#exit").hidden = false;
+});
 $("#exit").onclick = () => {
   if (leave()) {
     dirty = false;
-    location.reload();
+    location.replace("/cdn-cgi/access/logout");
   }
 };
 $("#add").onclick = () => openPost();
