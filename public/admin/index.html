@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="es">
+  <meta charset="utf-8" /><meta name="robots" content="noindex,nofollow" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Editor · Martin Arias</title
+  ><link rel="stylesheet" href="/index.css" />
+  <style>
+    body {
+      max-width: 1180px;
+      margin: auto;
+      padding: 4vw;
+    }
+    header,
+    .tools {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 24px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      gap: 5vw;
+      margin-top: 36px;
+    }
+    h2 {
+      font-size: 40px;
+    }
+    input,
+    textarea,
+    button {
+      font: inherit;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: inherit;
+      background: transparent;
+    }
+    input,
+    textarea {
+      width: 100%;
+      background: #fffaf4;
+      margin: 8px 0 18px;
+    }
+    textarea {
+      resize: vertical;
+      line-height: 1.6;
+    }
+    input[name="title"] {
+      font: 30px Georgia;
+    }
+    label,
+    small,
+    #message {
+      font:
+        13px/1.6 Menlo,
+        monospace;
+      color: var(--accent);
+    }
+    button:hover,
+    .primary {
+      background: var(--accent);
+      color: white;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    aside button {
+      width: 100%;
+      text-align: left;
+      margin-bottom: 12px;
+      overflow-wrap: anywhere;
+    }
+    aside small {
+      display: block;
+      color: inherit;
+    }
+    #login {
+      max-width: 420px;
+      margin: 10vh auto;
+    }
+    #message {
+      margin-top: 16px;
+      position: sticky;
+      top: 0;
+      background: var(--paper);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #read {
+      overflow-wrap: anywhere;
+    }
+    #read p {
+      margin: 12px 0;
+    }
+    section {
+      min-width: 0;
+    }
+    @media (max-width: 760px) {
+      main {
+        display: block;
+      }
+      aside {
+        margin-bottom: 22px;
+      }
+    }
+  </style>
+  <header>
+    <a class="logo" href="/">MA<span>.</span></a
+    ><a href="/blog/" target="_blank" rel="noopener">Ver blog ↗</a
+    ><button id="exit" hidden>Salir</button>
+  </header>
+  <p id="message" role="status"></p>
+  <form id="login">
+    <h2>Editor del blog</h2>
+    <br /><label
+      >Clave de administración<input
+        type="password"
+        autocomplete="current-password"
+        required
+        id="key" /></label
+    ><button class="primary">Ingresar</button>
+  </form>
+  <main hidden>
+    <aside>
+      <button id="add">＋ Nuevo artículo</button>
+      <div id="list"></div>
+    </aside>
+    <section>
+      <form id="editor">
+        <label
+          >Título<input
+            name="title"
+            maxlength="150"
+            required
+            placeholder="Título del artículo"
+        /></label>
+        <label
+          >URL · /blog/<input
+            name="slug"
+            maxlength="100"
+            required
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            placeholder="mi-articulo"
+        /></label>
+        <label
+          >Resumen<textarea name="summary" rows="2" maxlength="350"></textarea>
+        </label>
+        <label
+          >Contenido · Markdown<textarea
+            name="body"
+            rows="14"
+            maxlength="100000"
+            placeholder="Escribí acá…"
+          ></textarea>
+        </label>
+      </form>
+      <div id="read" hidden>
+        <h2></h2>
+        <p></p>
+        <div class="prose"></div>
+      </div>
+      <div class="tools">
+        <button id="preview">Vista previa</button
+        ><button id="save">Guardar borrador</button
+        ><button id="publish" class="primary">Publicar</button
+        ><button id="hide" hidden>Retirar del blog</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      editor = $("#editor"),
+      f = editor.elements,
+      msg = $("#message");
+    let token = "",
+      rev = 0,
+      dirty = false,
+      busy = false;
+    async function api(action, data = {}) {
+      const res = await fetch("/admin/api", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ...data, action }),
+      });
+      if (!res.ok)
+        throw Error(
+          res.status >= 500
+            ? "No se pudo conectar. Intentá de nuevo."
+            : await res.text(),
+        );
+      return res.json();
+    }
+    async function run(fn) {
+      if (busy) return;
+      busy = true;
+      msg.textContent = "Procesando…";
+      editor.inert = true;
+      try {
+        await fn();
+        if (msg.textContent === "Procesando…") msg.textContent = "";
+      } catch (e) {
+        msg.textContent = e.message;
+      } finally {
+        busy = false;
+        editor.inert = false;
+      }
+    }
+    function view(on) {
+      $("#read").hidden = !on;
+      editor.hidden = on;
+      $("#preview").textContent = on ? "Editar" : "Vista previa";
+    }
+    function leave() {
+      return !dirty || confirm("¿Descartar los cambios sin guardar?");
+    }
+    function openPost(slug = "") {
+      if (!leave()) return;
+      run(async () => {
+        const post = slug ? await api("read", { slug }) : null;
+        editor.reset();
+        rev = post?.rev || 0;
+        f.slug.value = slug;
+        f.slug.readOnly = !!rev;
+        if (post)
+          for (const [k, v] of Object.entries(JSON.parse(post.draft)))
+            f[k].value = v;
+        $("#hide").hidden = !post?.published;
+        dirty = false;
+        view(false);
+      });
+    }
+    async function list() {
+      const rows = await api("list");
+      $("#list").replaceChildren();
+      for (const p of rows) {
+        const b = document.createElement("button"),
+          s = document.createElement("small");
+        b.textContent = p.title;
+        s.textContent = !p.published
+          ? "Borrador"
+          : p.synced
+            ? "Publicado"
+            : "Publicado · cambios pendientes";
+        b.append(s);
+        b.onclick = () => openPost(p.slug);
+        $("#list").append(b);
+      }
+    }
+    $("#login").onsubmit = (e) => {
+      e.preventDefault();
+      run(async () => {
+        token = $("#key").value.trim();
+        await list();
+        $("#key").value = "";
+        $("#login").hidden = true;
+        $("main").hidden = $("#exit").hidden = false;
+      });
+    };
+    $("#exit").onclick = () => {
+      if (leave()) {
+        dirty = false;
+        location.reload();
+      }
+    };
+    $("#add").onclick = () => openPost();
+    editor.oninput = (e) => {
+      dirty = true;
+      if (!rev && e.target === f.title && !f.slug.dataset.manual)
+        f.slug.value = f.title.value
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .slice(0, 100)
+          .replace(/^-|-$/g, "");
+      if (e.target === f.slug) f.slug.dataset.manual = "1";
+    };
+    editor.onreset = () => delete f.slug.dataset.manual;
+    window.onbeforeunload = (e) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    $("#preview").onclick = () =>
+      run(async () => {
+        if (editor.hidden) return view(false);
+        $("#read h2").textContent = f.title.value;
+        $("#read p").textContent = f.summary.value;
+        $("#read .prose").innerHTML = await api("preview", {
+          body: f.body.value,
+        });
+        view(true);
+      });
+    for (const action of ["save", "publish", "hide"])
+      $("#" + action).onclick = () =>
+        run(async () => {
+          if (!editor.checkValidity()) {
+            view(false);
+            editor.reportValidity();
+            msg.textContent = "Revisá título y URL";
+            return;
+          }
+          if (
+            action !== "save" &&
+            !confirm(
+              action === "publish"
+                ? "¿Publicar ahora?"
+                : "¿Retirar la versión pública y conservar el borrador?",
+            )
+          )
+            return;
+          const result = await api(action, {
+            ...Object.fromEntries(new FormData(editor)),
+            rev,
+          });
+          rev = result.rev;
+          dirty = false;
+          f.slug.readOnly = true;
+          if (action !== "save") $("#hide").hidden = action === "hide";
+          msg.textContent = {
+            save: "Borrador guardado",
+            publish: "Publicado en /blog/" + f.slug.value + "/",
+            hide: "Retirado del blog",
+          }[action];
+          await list();
+        });
+  </script>
+</html>

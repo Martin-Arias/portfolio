@@ -5,9 +5,11 @@
 	"scripts": {
 		"deploy": "wrangler deploy",
 		"dev": "wrangler dev",
-		"start": "wrangler dev"
+		"start": "wrangler dev",
+		"preview": "wrangler dev"
 	},
 	"devDependencies": {
+		"markdown-it": "^14.3.4",
 		"wrangler": "^4.21.1"
 	}
 }

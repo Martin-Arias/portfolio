@@ -5,9 +5,10 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "portfolio",
+ "main":"worker.js", "d1_databases":[{"binding":"DB","database_name":"portfolio-blog","database_id":"ab5f2006-0684-4c99-a012-6628b567d2a1"}],
 	"compatibility_date": "2025-06-19",
 	"assets": {
-		"directory": "./public"
+		"directory": "./public","binding":"ASSETS","run_worker_first":true
 	},
 	"observability": {
 		"enabled": true
